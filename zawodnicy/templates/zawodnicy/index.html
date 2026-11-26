@@ -6,16 +6,47 @@
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; background-color: #f4f4f9; }
         .karta-zawodnika { background: white; border: 2px solid #ff7b00; border-radius: 8px; padding: 15px; margin-bottom: 15px; max-width: 400px; }
-        h1 { color: #333; }
+        h1, h2 { color: #333; }
         .info { color: #555; margin: 5px 0; }
         #komunikat { font-weight: bold; color: #0066cc; margin-top: 10px; }
         #blad { color: red; margin-top: 10px; font-weight: bold; }
         button { background-color: #ff7b00; color: white; border: none; padding: 10px 15px; cursor: pointer; border-radius: 4px; }
         button:hover { background-color: #e66a00; }
+        form { background: white; border: 1px solid #ddd; border-radius: 8px; padding: 15px; max-width: 400px; margin-bottom: 25px; }
+        form label { display: block; margin-bottom: 10px; font-weight: bold; color: #333; }
+        form input[type="text"], form input[type="number"] { width: 100%; padding: 6px; margin-top: 4px; box-sizing: border-box; }
+        #form-message { font-weight: bold; margin-top: 10px; }
+        .sukces { color: green; }
+        .blad-form { color: red; }
     </style>
 </head>
 <body>
     <h1>Baza Zawodników Koszykówki</h1>
+
+    <h2>Dodaj nowego zawodnika</h2>
+    <form id="zawodnik-form">
+        {% csrf_token %}
+        <label>Imię i nazwisko:
+            <input type="text" name="imie_nazwisko" required>
+        </label>
+        <label>Drużyna:
+            <input type="text" name="druzyna" required>
+        </label>
+        <label>Pozycja:
+            <input type="text" name="pozycja" required>
+        </label>
+        <label>Numer koszulki:
+            <input type="number" name="numer_koszulki" min="0" max="99" required>
+        </label>
+        <label>
+            <input type="checkbox" name="aktywny_w_grze" checked> Aktywny w grze
+        </label>
+        <button type="submit">Dodaj</button>
+    </form>
+    <p id="form-message" role="status"></p>
+
+    <hr>
+
     <p>Statystyki i informacje o graczach pobierane z API.</p>
     <label for="filtr">Status gracza:</label>
     <select id="filtr">
@@ -27,8 +58,9 @@
     <div id="komunikat"></div>
     <div id="blad"></div>
     <div id="wyniki" style="margin-top: 20px;"></div>
+
     <script>
-        document.getElementById('wczytaj').addEventListener('click', function() {
+        function pobierzZawodnikow() {
             const komunikat = document.getElementById('komunikat');
             const blad = document.getElementById('blad');
             const wyniki = document.getElementById('wyniki');
@@ -36,7 +68,7 @@
 
             komunikat.textContent = 'Trwa pobieranie danych z parkietu...';
             blad.textContent = '';
-            wyniki.innerHTML = '';
+            wyniki.replaceChildren();
 
             let url = '/api/obiekty/';
             if (filtrValue !== 'all') {
@@ -59,18 +91,23 @@
                     data.items.forEach(item => {
                         const div = document.createElement('div');
                         div.className = 'karta-zawodnika';
+
                         const nazwa = document.createElement('h3');
                         nazwa.textContent = item.imie_nazwisko + ' #' + item.numer_koszulki;
                         nazwa.style.margin = '0 0 10px 0';
+
                         const zespol = document.createElement('div');
                         zespol.className = 'info';
                         zespol.textContent = 'Drużyna: ' + item.druzyna;
+
                         const pozycja = document.createElement('div');
                         pozycja.className = 'info';
                         pozycja.textContent = 'Pozycja: ' + item.pozycja;
+
                         const status = document.createElement('div');
                         status.className = 'info';
                         status.textContent = 'Aktywny w grze: ' + (item.aktywny ? 'Tak' : 'Nie');
+
                         div.appendChild(nazwa);
                         div.appendChild(zespol);
                         div.appendChild(pozycja);
@@ -82,6 +119,52 @@
                     komunikat.textContent = '';
                     blad.textContent = 'Wystąpił problem z połączeniem lub API.';
                 });
+        }
+
+        document.getElementById('wczytaj').addEventListener('click', pobierzZawodnikow);
+
+        const form = document.querySelector('#zawodnik-form');
+        const formMessage = document.querySelector('#form-message');
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            formMessage.textContent = 'Wysyłanie danych...';
+            formMessage.className = '';
+
+            const formData = new FormData(form);
+            const data = {
+                imie_nazwisko: formData.get('imie_nazwisko'),
+                druzyna: formData.get('druzyna'),
+                pozycja: formData.get('pozycja'),
+                numer_koszulki: formData.get('numer_koszulki'),
+                aktywny_w_grze: form.querySelector('[name="aktywny_w_grze"]').checked
+            };
+            const csrf = form.querySelector('[name="csrfmiddlewaretoken"]').value;
+
+            try {
+                const response = await fetch('/api/obiekty/dodaj/', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrf
+                    },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.error || 'Nie udało się dodać zawodnika.');
+                }
+
+                formMessage.textContent = 'Dodano zawodnika: ' + result.imie_nazwisko;
+                formMessage.className = 'sukces';
+                form.reset();
+                pobierzZawodnikow();
+            } catch (error) {
+                formMessage.textContent = 'Błąd: ' + error.message;
+                formMessage.className = 'blad-form';
+            }
         });
     </script>
 </body>
